@@ -339,7 +339,8 @@ const weekStart = (d) => addDays(d, -((parse(d).getDay() + 6) % 7));
 const pStart = (p, d = today()) => (p === 'week' ? weekStart(d) : d.slice(0, 8) + '01');
 const pEnd = (p, st) => (p === 'week' ? addDays(st, 6) : (() => { const x = parse(st); return ymd(new Date(x.getFullYear(), x.getMonth() + 1, 0)); })());
 const pPrev = (p, st) => (p === 'week' ? addDays(st, -7) : (() => { const x = parse(st); return ymd(new Date(x.getFullYear(), x.getMonth() - 1, 1)); })());
-const goalsOf = (p, st) => (S.goals || []).filter((g) => g.period === p && g.start === st).sort((a, b) => CAT_KEYS.indexOf(a.cat) - CAT_KEYS.indexOf(b.cat));
+const gEnd = (g) => (g.period === 'month' && g.end && g.end > g.start ? g.end : g.start); // 여러 달짜리 목표의 마지막 달
+const goalsOf = (p, st) => (S.goals || []).filter((g) => g.period === p && (p === 'month' ? g.start <= st && gEnd(g) >= st : g.start === st)).sort((a, b) => CAT_KEYS.indexOf(a.cat) - CAT_KEYS.indexOf(b.cat));
 const goalPts = (g) => (g.period === 'week' ? PTS.goalWeek : PTS.goalMonth);
 const SAY = (p) => (p >= 100 ? '완주!' : p >= 75 ? '조금만 더!' : p >= 50 ? '반 넘었다!' : p >= 25 ? '좋아좋아' : p > 0 ? '가보자!' : '출발~');
 function runnerSvg(i, legs, size) {
@@ -351,7 +352,7 @@ const upcomingMonths = () => Array.from({ length: 12 }, (_, i) => monthAdd(pStar
 function raceLane(g, n) {
   const c = CATS[g.cat]; const t = today();
   const p = Math.min(100, Math.round((g.count / g.target) * 100));
-  const end = pEnd(g.period, g.start);
+  const end = pEnd(g.period, gEnd(g)); const multi = gEnd(g) !== g.start;
   const total = Math.round((parse(end) - parse(g.start)) / 864e5) + 1;
   const future = g.start > t;
   const passed = Math.max(0, Math.min(total, Math.round((parse(t) - parse(g.start)) / 864e5) + 1));
@@ -359,7 +360,7 @@ function raceLane(g, n) {
   const mi = (mascotIndex() + n) % 10;
   const status = future ? `${monthName(g.start)} 1일에 출발해요` : p >= 100 ? `완주 메달 +${goalPts(g)}P` : p >= pace - 5 ? '페이스 좋아요' : '조금 뒤처졌어요';
   return `<div class="lane">
-    <div class="lane-head"><button class="lane-title" data-act="goalMenu" data-id="${g.id}"><b class="tag" style="background:${c.tint};color:${c.ink}">${c.ko}</b>${esc(g.title)}</button>
+    <div class="lane-head"><button class="lane-title" data-act="goalMenu" data-id="${g.id}"><b class="tag" style="background:${c.tint};color:${c.ink}">${c.ko}</b>${esc(g.title)}${multi ? ` <span class="span-tag">${monthName(g.start)}~${monthName(gEnd(g))}</span>` : ''}</button>
       <span class="lane-n">${g.count}/${g.target}${esc(g.unit || '')}</span>
       <button class="lane-btn" data-act="goalMinus" data-id="${g.id}" aria-label="${esc(g.title)} 1 빼기" ${g.count <= 0 ? 'disabled' : ''}>−</button>
       ${future ? '' : `<button class="lane-btn plus" style="background:${c.strong}" data-act="goalPlus" data-id="${g.id}" aria-label="${esc(g.title)} 1 더하기">+1</button>`}</div>
@@ -382,7 +383,7 @@ function raceBanner() {
   const list = goalsOf(p, st);
   const left = isNow ? Math.round((parse(end) - parse(t)) / 864e5) : Math.round((parse(st) - parse(t)) / 864e5);
   const doneN = list.filter((g) => g.count >= g.target).length;
-  const prev = goalsOf(p, pPrev(p, st)).filter((g) => g.count < g.target && !g.carried);
+  const prev = goalsOf(p, pPrev(p, st)).filter((g) => g.count < g.target && !g.carried && gEnd(g) === pPrev(p, st));
   const showCarry = isNow && prev.length && !S.goalSkip[p + st];
   const monthStrip = p === 'month' ? `<div class="mstrip" role="tablist" aria-label="달 선택">${upcomingMonths().map((m) => { const gs = goalsOf('month', m); const d = gs.filter((g) => g.count >= g.target).length; return `<button role="tab" aria-selected="${m === st}" class="${m === st ? 'on' : ''}" data-act="pickMonth" data-m="${m}"><b>${monthName(m)}</b><span>${gs.length ? (m === pStart('month') ? `${d}/${gs.length}` : `${gs.length}개`) : '–'}</span></button>`; }).join('')}</div>` : '';
   return `<section class="race" aria-label="목표 레이스">
@@ -409,7 +410,7 @@ function goalSheet(g, period) {
     <span class="lbl">영역</span><div class="cats" role="radiogroup" aria-label="영역">${CAT_KEYS.map((k) => catOpt(k, sheetCat === k, 'sheetCat')).join('')}</div>
     <div class="row" style="gap:10px"><div class="col grow" style="gap:6px"><label class="lbl" for="g-target">몇 번(개)?</label><input id="g-target" name="target" type="number" inputmode="numeric" min="1" max="9999" class="field" value="${g ? g.target : 3}" required></div>
       <div class="col grow" style="gap:6px"><label class="lbl" for="g-unit">단위</label><input id="g-unit" name="unit" class="field" value="${g ? esc(g.unit || '') : '번'}" placeholder="번, 권, 만원" maxlength="6"></div></div>
-    ${p === 'month' ? `<label class="lbl" for="g-month">어느 달 목표?</label><select id="g-month" name="month" class="field">${upcomingMonths().concat(g && !upcomingMonths().includes(g.start) ? [g.start] : []).map((m) => `<option value="${m}" ${m === selM ? 'selected' : ''}>${monthName(m)}${m === pStart('month') ? ' (이번 달)' : ''}</option>`).join('')}</select>` : ''}
+    ${p === 'month' ? `<div class="row" style="gap:10px"><div class="col grow" style="gap:6px"><label class="lbl" for="g-month">시작 달</label><select id="g-month" name="month" class="field">${upcomingMonths().concat(g && !upcomingMonths().includes(g.start) ? [g.start] : []).map((m) => `<option value="${m}" ${m === selM ? 'selected' : ''}>${monthName(m)}${m === pStart('month') ? ' (이번 달)' : ''}</option>`).join('')}</select></div><div class="col grow" style="gap:6px"><label class="lbl" for="g-end">끝나는 달</label><select id="g-end" name="end" class="field">${upcomingMonths().concat(g && g.end && !upcomingMonths().includes(g.end) ? [g.end] : []).map((m) => `<option value="${m}" ${m === (g ? gEnd(g) : selM) ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></div></div><span class="xs muted">여러 달에 걸친 목표는 그 기간 동안 매달 마라톤에 같이 나와요. 횟수는 기간 전체를 합쳐서 세요.</span>` : ''}
     <button class="btn" type="submit">${g ? '저장' : '출발!'}</button>
     ${g ? `<button class="btn danger" type="button" data-act="delGoal" data-id="${g.id}">삭제</button>` : ''}
   </form>`);
@@ -870,7 +871,7 @@ const actions = {
     const months = upcomingMonths(); const past = [...new Set((S.goals || []).filter((g) => g.period === 'month' && g.start < pStart('month')).map((g) => g.start))].sort().reverse().slice(0, 6);
     const row = (m) => { const gs = goalsOf('month', m); const now = m === pStart('month'); const fut = m > pStart('month');
       return `<button class="mo-row ${now ? 'now' : ''}" data-act="openMonthGoals" data-m="${m}"><div class="row between"><b class="hand" style="font-size:20px">${monthName(m)}${now ? ' · 이번 달' : ''}</b><span class="xs muted">${gs.length ? (fut ? `목표 ${gs.length}개 예정` : `${gs.filter((g) => g.count >= g.target).length}/${gs.length} 완주`) : '아직 목표 없음'}</span></div>
-        ${gs.length ? `<div class="mo-goals">${gs.map((g) => { const c = CATS[g.cat]; const pc = Math.min(100, Math.round(g.count / g.target * 100)); return `<span class="mo-goal" style="background:${c.tint};color:${c.ink}"><b>${c.ko}</b> ${esc(g.title)} ${g.target}${esc(g.unit || '')}${fut ? '' : ` · ${pc}%`}</span>`; }).join('')}</div>` : ''}</button>`; };
+        ${gs.length ? `<div class="mo-goals">${gs.map((g) => { const c = CATS[g.cat]; const pc = Math.min(100, Math.round(g.count / g.target * 100)); return `<span class="mo-goal" style="background:${c.tint};color:${c.ink}"><b>${c.ko}</b> ${esc(g.title)} ${g.target}${esc(g.unit || '')}${gEnd(g) !== g.start ? ` (${monthName(g.start)}~${monthName(gEnd(g))})` : ''}${fut ? '' : ` · ${pc}%`}</span>`; }).join('')}</div>` : ''}</button>`; };
     sheet(`<h2>월별 목표 한눈에</h2><span class="small muted">달을 누르면 그 달 마라톤으로 가요</span>${months.map(row).join('')}${past.length ? `<span class="lbl" style="margin-top:6px">지난 달</span>${past.map(row).join('')}` : ''}`); },
   openMonthGoals: (el) => { const m = el.dataset.m; ui.raceTab = 'month'; ui.marathonMonth = m < pStart('month') ? pStart('month') : m; closeSheet(); render(); if (m < pStart('month')) flash('지난 달 기록은 캘린더 1년 보기에 있어요'); },
   raceTab: (el) => { ui.raceTab = el.dataset.k; render(); },
@@ -879,7 +880,7 @@ const actions = {
   goalPlus: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); if (!g) return; g.count++; const won = goalAward(g); vibrate(); save(); ui.hop = g.id; render(); setTimeout(() => { if (ui.hop === g.id) { ui.hop = null; } }, 700); if (won) flash(`완주! ${g.title} +${goalPts(g)}P 메달 획득`); },
   goalMinus: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); if (!g || g.count <= 0) return; g.count--; goalAward(g); save(); render(); },
   delGoal: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); if (!el.dataset.confirm) return confirmSheet(`‘${g ? g.title : ''}’ 목표를 삭제할까요?`, 'delGoal', el.dataset.id); S.goals = S.goals.filter((x) => x.id !== el.dataset.id); delete S.ledger['goal:' + el.dataset.id]; save(); closeSheet(); render(); },
-  goalCarry: (el) => { const p = el.dataset.k; const st = pStart(p); for (const g of goalsOf(p, pPrev(p, st)).filter((x) => x.count < x.target && !x.carried)) { g.carried = true; S.goals.push({ id: uid(), period: p, start: st, cat: g.cat, title: g.title, target: g.target, unit: g.unit, count: 0 }); } save(); render(); flash('다시 출발!'); },
+  goalCarry: (el) => { const p = el.dataset.k; const st = pStart(p); for (const g of goalsOf(p, pPrev(p, st)).filter((x) => x.count < x.target && !x.carried && gEnd(x) === pPrev(p, st))) { g.carried = true; S.goals.push({ id: uid(), period: p, start: st, cat: g.cat, title: g.title, target: g.target, unit: g.unit, count: 0 }); } save(); render(); flash('다시 출발!'); },
   goalSkip: (el) => { S.goalSkip[el.dataset.k + pStart(el.dataset.k)] = true; save(); render(); },
   hideRestore: () => { localStorage.setItem('hannahstodo.restoreHide', '1'); render(); },
   closeSheet: (el, ev) => { if (ev.target === el) closeSheet(); },
@@ -969,8 +970,8 @@ document.addEventListener('submit', (ev) => {
   } else if (kind === 'goal') {
     const title = v('title'); const target = Math.max(1, Math.min(9999, parseInt(v('target'), 10) || 1)); const unit = v('unit').slice(0, 6); if (!title) return;
     S.goals = S.goals || [];
-    if (f.dataset.id) { const g = S.goals.find((x) => x.id === f.dataset.id); if (g) { Object.assign(g, { title, target, unit, cat: sheetCat }); if (g.period === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) && g.count === 0) { g.start = v('month'); ui.marathonMonth = g.start; } if (goalAward(g)) flash(`완주! +${goalPts(g)}P`); } }
-    else { const p = f.dataset.period || 'week'; const start = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) ? v('month') : pStart(p); S.goals.push({ id: uid(), period: p, start, cat: sheetCat, title, target, unit, count: 0 }); ui.raceTab = p; if (p === 'month') ui.marathonMonth = start; }
+    if (f.dataset.id) { const g = S.goals.find((x) => x.id === f.dataset.id); if (g) { Object.assign(g, { title, target, unit, cat: sheetCat }); if (g.period === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) && g.count === 0) { g.start = v('month'); ui.marathonMonth = g.start; } if (g.period === 'month') { const e = v('end'); g.end = /^\d{4}-\d{2}-01$/.test(e) && e > g.start ? e : undefined; } if (goalAward(g)) flash(`완주! +${goalPts(g)}P`); } }
+    else { const p = f.dataset.period || 'week'; const start = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) ? v('month') : pStart(p); const endM = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('end')) && v('end') > start ? v('end') : undefined; S.goals.push({ id: uid(), period: p, start, end: endM, cat: sheetCat, title, target, unit, count: 0 }); ui.raceTab = p; if (p === 'month') ui.marathonMonth = start; }
     save(); closeSheet(); render();
   } else if (kind === 'calAdd') {
     const title = v('title'); if (!title) return;

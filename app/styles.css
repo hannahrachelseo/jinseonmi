@@ -245,3 +245,4 @@ i.lg{width:10px;height:10px;border-radius:3px;display:inline-block}
 .mo-row.now{box-shadow:inset 0 0 0 2px var(--primary)}
 .mo-goals{display:flex;flex-wrap:wrap;gap:6px}
 .mo-goal{font-size:12px;border-radius:10px;padding:3px 8px}
+.span-tag{font-size:10px;font-weight:700;background:#fff;color:#5C4536;border-radius:8px;padding:1px 6px;margin-left:4px}
