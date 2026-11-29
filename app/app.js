@@ -250,7 +250,7 @@ function render() {
   const fn = views[ui.view] || vToday;
   const active = document.activeElement;
   const keep = active && active.id && app.contains(active) ? { id: active.id, s: active.selectionStart, e: active.selectionEnd } : null;
-  const backBar = ['calendar', 'habits', 'stats', 'library'].includes(ui.view) ? `<button class="back-pill" data-act="back" aria-label="뒤로가기">${I.left}<span>뒤로</span></button>` : '';
+  const backBar = ['calendar', 'habits', 'stats', 'library'].includes(ui.view) || (ui.view === 'today' && navDepth > 0) ? `<button class="back-pill" data-act="back" aria-label="뒤로가기">${I.left}<span>뒤로</span></button>` : '';
   app.innerHTML = backBar + fn() + (ui.flash ? `<div class="toast" role="status" style="position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));z-index:30;box-shadow:var(--shadow)">${esc(ui.flash)}</div>` : '') + footer();
   if (keep) { const el = document.getElementById(keep.id); if (el) { el.focus(); try { el.setSelectionRange(keep.s, keep.e); } catch (e) { /* 일부 입력칸 제외 */ } } }
   document.getElementById('nav').innerHTML = `<div class="bar">${NAV.map(([k, l]) => `<button data-act="go" data-view="${k}" class="${ui.view === k ? 'on' : ''}" ${ui.view === k ? 'aria-current="page"' : ''}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I.nav[k]}</svg>${l}</button>`).join('')}</div>`;
@@ -855,7 +855,7 @@ const actions = {
   toggleRest: () => { const t = today(); if (isRest(t)) delete S.restDays[t]; else if (restUsedThisMonth() < REST_PER_MONTH) S.restDays[t] = true; save(); render(); },
   exportData: () => exportBackup(),
   importData: () => document.getElementById('backup-input').click(),
-  calMode: (el) => { ui.calMode = el.dataset.k; if (ui.calMode === 'year') ui.calYear = Number(ui.calMonth.slice(0, 4)); render(); },
+  calMode: (el) => { if (ui.calMode === el.dataset.k) return; ui.calMode = el.dataset.k; if (ui.calMode === 'year' || ui.calMode === 'plan') ui.calYear = Number(ui.calMonth.slice(0, 4)); navDepth++; history.pushState({ v: 'calendar', mode: ui.calMode }, '', '#calendar'); render(); window.scrollTo(0, 0); },
   calYear: (el) => { ui.calYear += Number(el.dataset.d); render(); },
   openMonth: (el) => { ui.calMonth = el.dataset.m; ui.calMode = 'month'; const t = today(); ui.calSel = t.startsWith(el.dataset.m) ? t : el.dataset.m + '-01'; render(); window.scrollTo(0, 0); },
   checkUpdate: () => checkUpdate(),
@@ -1056,7 +1056,9 @@ window.addEventListener('popstate', () => {
   if (root.innerHTML) { root.innerHTML = ''; return; } // 열린 창이 있으면 창만 닫기
   const v = location.hash.slice(1) || 'today';
   if (navDepth > 0) navDepth--;
-  if (v !== ui.view) { ui.view = v; render(); window.scrollTo(0, 0); }
+  const st = history.state || {};
+  const mode = v === 'calendar' ? (st.mode || 'month') : ui.calMode;
+  if (v !== ui.view || mode !== ui.calMode) { ui.view = v; ui.calMode = mode; render(); window.scrollTo(0, 0); }
 });
 
 const cleaned = cleanupExpired();
@@ -1105,6 +1107,16 @@ async function applyUpdate() {
   try { await save(); await WV.setServerBasePath({ path: p }); await WV.persistServerBasePath(); } catch (e) { console.warn('업데이트 적용 실패', e); }
 }
 const busy = () => document.getElementById('sheet-root').innerHTML || ['INPUT', 'TEXTAREA', 'SELECT'].includes((document.activeElement || {}).tagName);
+// 안드로이드 휴대폰 뒤로가기: 창 닫기 → 이전 화면 → 오늘 화면 → (오늘 화면에서 한 번 더) 앱 나가기
+const APP = plugin('App');
+let exitArmed = 0;
+if (APP && APP.addListener) {
+  APP.addListener('backButton', () => {
+    if (document.getElementById('sheet-root').innerHTML || navDepth > 0 || ui.view !== 'today') { goBack(); return; }
+    if (Date.now() - exitArmed < 2000) { APP.exitApp(); return; }
+    exitArmed = Date.now(); flash('한 번 더 누르면 앱이 닫혀요');
+  });
+}
 if (NATIVE) {
   // 켜자마자 확인해서 이미 받아둔 새 버전이 있으면 바로 바꿔요
   setTimeout(async () => { await liveUpdate(); if (pendingPath && !busy()) applyUpdate(); }, 1200);

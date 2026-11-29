@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p build-apk && cd build-apk
           npm init -y >/dev/null
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/app@6
           cp -r ../app www
           sed -i "s/__BUILD__/${GITHUB_SHA::7}/g" www/sw.js www/app.js www/index.html
           python3 ../.github/scripts/make_version.py www "${GITHUB_SHA::7}"
