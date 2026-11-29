@@ -349,6 +349,23 @@ function runnerSvg(i, legs, size) {
 const monthAdd = (st, n) => { const x = parse(st); return ymd(new Date(x.getFullYear(), x.getMonth() + n, 1)); };
 const monthName = (st) => { const x = parse(st); const t = today(); return `${x.getFullYear() !== Number(t.slice(0, 4)) ? `${String(x.getFullYear()).slice(2)}년 ` : ''}${x.getMonth() + 1}월`; };
 const upcomingMonths = () => Array.from({ length: 12 }, (_, i) => monthAdd(pStart('month'), i)); // 이번 달부터 12개월
+/* 체크형 목표: 매일 체크 / 주 N회 체크 */
+const goalRange = (g) => ({ from: g.start, to: pEnd(g.period, gEnd(g)) });
+function goalDays(g) { const r = goalRange(g); const out = []; for (let d = r.from; d <= r.to; d = addDays(d, 1)) out.push(d); return out; }
+function goalWeeks(g) { return [...new Set(goalDays(g).map(weekStart))]; }
+function goalTargetOf(g) { if (g.mode === 'daily') return goalDays(g).length; if (g.mode === 'weekly') return goalWeeks(g).length * (g.perWeek || 1); return g.target; }
+function setGoalChecks(g, list) { g.checks = [...new Set(list)].sort(); g.count = g.checks.length; return goalAward(g); }
+function goalGrid(g) {
+  const t = today(); const c = CATS[g.cat]; const ch = new Set(g.checks || []);
+  if (g.mode === 'daily') {
+    const view = g.period === 'month' ? (ui.marathonMonth || pStart('month')) : g.start;
+    const days = goalDays(g).filter((d) => g.period === 'week' || d.slice(0, 7) === view.slice(0, 7));
+    return `<div class="ggrid">${days.map((d) => `<button class="gcell ${ch.has(d) ? 'on' : ''} ${d === t ? 'today' : ''}" style="${ch.has(d) ? `background:${c.strong};border-color:${c.strong}` : ''}" data-act="goalCell" data-id="${g.id}" data-date="${d}" ${d > t ? 'disabled' : ''} aria-label="${md(d)} ${ch.has(d) ? '체크됨' : '체크 안 됨'}">${parse(d).getDate()}</button>`).join('')}</div>`;
+  }
+  const per = g.perWeek || 1;
+  return `<div class="ggrid weeks">${goalWeeks(g).map((w) => { const n = (g.checks || []).filter((d) => weekStart(d) === w).length; const full = n >= per;
+    return `<button class="gcell wk ${full ? 'on' : ''} ${weekStart(t) === w ? 'today' : ''}" style="${full ? `background:${c.strong};border-color:${c.strong}` : n ? `background:${c.tint}` : ''}" data-act="goalWeek" data-id="${g.id}" data-w="${w}" ${w > t ? 'disabled' : ''} aria-label="${md(w)} 주 ${n}/${per}"><b>${md(w)}</b><span>${n}/${per}</span></button>`; }).join('')}</div>`;
+}
 function raceLane(g, n) {
   const c = CATS[g.cat]; const t = today();
   const p = Math.min(100, Math.round((g.count / g.target) * 100));
@@ -361,9 +378,11 @@ function raceLane(g, n) {
   const status = future ? `${monthName(g.start)} 1일에 출발해요` : p >= 100 ? `완주 메달 +${goalPts(g)}P` : p >= pace - 5 ? '페이스 좋아요' : '조금 뒤처졌어요';
   return `<div class="lane">
     <div class="lane-head"><button class="lane-title" data-act="goalMenu" data-id="${g.id}"><b class="tag" style="background:${c.tint};color:${c.ink}">${c.ko}</b>${esc(g.title)}${multi ? ` <span class="span-tag">${monthName(g.start)}~${monthName(gEnd(g))}</span>` : ''}</button>
-      <span class="lane-n">${g.count}/${g.target}${esc(g.unit || '')}</span>
-      <button class="lane-btn" data-act="goalMinus" data-id="${g.id}" aria-label="${esc(g.title)} 1 빼기" ${g.count <= 0 ? 'disabled' : ''}>−</button>
-      ${future ? '' : `<button class="lane-btn plus" style="background:${c.strong}" data-act="goalPlus" data-id="${g.id}" aria-label="${esc(g.title)} 1 더하기">+1</button>`}</div>
+      <span class="lane-n">${g.count}/${g.target}${g.mode === 'daily' ? '일' : g.mode === 'weekly' ? '회' : esc(g.unit || '')}</span>
+      ${g.mode === 'daily' ? (future || t > goalRange(g).to ? '' : `<button class="lane-btn plus" style="background:${(g.checks || []).includes(t) ? '#fff' : c.strong};color:${(g.checks || []).includes(t) ? c.ink : '#fff'}" data-act="goalCell" data-id="${g.id}" data-date="${t}">${(g.checks || []).includes(t) ? '오늘 ✓' : '오늘 체크'}</button>`)
+      : g.mode === 'weekly' ? (future || t > goalRange(g).to ? '' : (() => { const w = weekStart(t); const nW = (g.checks || []).filter((d) => weekStart(d) === w).length; return `<button class="lane-btn plus" style="background:${c.strong}" data-act="goalWeek" data-id="${g.id}" data-w="${w}">이번 주 ${nW}/${g.perWeek || 1}</button>`; })())
+      : `<button class="lane-btn" data-act="goalMinus" data-id="${g.id}" aria-label="${esc(g.title)} 1 빼기" ${g.count <= 0 ? 'disabled' : ''}>−</button>
+      ${future ? '' : `<button class="lane-btn plus" style="background:${c.strong}" data-act="goalPlus" data-id="${g.id}" aria-label="${esc(g.title)} 1 더하기">+1</button>`}`}</div>
     <div class="rtrack" aria-label="${esc(g.title)} 진행 ${p}%, ${status}">
       <i class="dirt"></i><i class="dash"></i>
       ${[25, 50, 75].map((x) => `<span class="star" style="left:calc(${x}% * .86 + 6px);color:${p >= x ? '#E0A800' : '#FFF8EE'}">★</span>`).join('')}
@@ -373,6 +392,7 @@ function raceLane(g, n) {
         <span class="say">${future ? '준비 운동 중~' : SAY(p)}</span>${runnerSvg(mi, c.strong, 38)}
       </div>
     </div>
+    ${g.mode === 'daily' || g.mode === 'weekly' ? goalGrid(g) : ''}
     <span class="lane-status" style="color:${future ? '#5C4536' : p >= 100 ? '#7A5600' : p >= pace - 5 ? '#3F6B26' : '#8F3F0A'}">${status}</span>
   </div>`;
 }
@@ -408,8 +428,17 @@ function goalSheet(g, period) {
   <form data-form="goal" data-id="${g ? g.id : ''}" data-period="${p}" class="col" style="gap:10px">
     <label class="lbl" for="g-title">목표</label><input id="g-title" name="title" class="field" value="${g ? esc(g.title) : ''}" placeholder="예: 책 읽기" required autocomplete="off">
     <span class="lbl">영역</span><div class="cats" role="radiogroup" aria-label="영역">${CAT_KEYS.map((k) => catOpt(k, sheetCat === k, 'sheetCat')).join('')}</div>
-    <div class="row" style="gap:10px"><div class="col grow" style="gap:6px"><label class="lbl" for="g-target">몇 번(개)?</label><input id="g-target" name="target" type="number" inputmode="numeric" min="1" max="9999" class="field" value="${g ? g.target : 3}" required></div>
+    <label class="lbl" for="g-mode">어떻게 채울까요?</label>
+    <select id="g-mode" name="mode" class="field">
+      <option value="daily" ${(g ? (g.mode || 'count') : 'daily') === 'daily' ? 'selected' : ''}>매일 체크 (하루 한 칸씩)</option>
+      ${p === 'month' ? `<option value="weekly" ${(g && g.mode === 'weekly') ? 'selected' : ''}>일주일에 N번 체크</option>` : ''}
+      <option value="count" ${(g && (g.mode || 'count') === 'count') ? 'selected' : ''}>횟수·양 세기 (책 3권, 적금 50만원처럼)</option>
+    </select>
+    <div class="col" data-show="weekly" style="gap:6px;${(g && g.mode === 'weekly') ? '' : 'display:none'}"><label class="lbl" for="g-per">일주일에 몇 번?</label><input id="g-per" name="perWeek" type="number" inputmode="numeric" min="1" max="7" class="field" value="${g && g.perWeek ? g.perWeek : 1}"></div>
+    <div class="row" data-show="count" style="gap:10px;${(g && (g.mode || 'count') === 'count') ? '' : 'display:none'}"><div class="col grow" style="gap:6px"><label class="lbl" for="g-target">목표 횟수·양</label><input id="g-target" name="target" type="number" inputmode="numeric" min="1" max="9999" class="field" value="${g && (g.mode || 'count') === 'count' ? g.target : 3}"></div>
       <div class="col grow" style="gap:6px"><label class="lbl" for="g-unit">단위</label><input id="g-unit" name="unit" class="field" value="${g ? esc(g.unit || '') : '번'}" placeholder="번, 권, 만원" maxlength="6"></div></div>
+    <span class="xs muted" data-show="count" style="${(g && (g.mode || 'count') === 'count') ? '' : 'display:none'}">예) 책 3권 → 3 · 권 / 적금 50만원 → 50 · 만원</span>
+    <span class="xs muted" data-show="daily" style="${(g ? (g.mode || 'count') : 'daily') === 'daily' ? '' : 'display:none'}">기간 동안 날마다 한 칸씩 체크해요. 빈 칸 없이 채우면 완주!</span>
     ${p === 'month' ? `<div class="row" style="gap:10px"><div class="col grow" style="gap:6px"><label class="lbl" for="g-month">시작 달</label><select id="g-month" name="month" class="field">${upcomingMonths().concat(g && !upcomingMonths().includes(g.start) ? [g.start] : []).map((m) => `<option value="${m}" ${m === selM ? 'selected' : ''}>${monthName(m)}${m === pStart('month') ? ' (이번 달)' : ''}</option>`).join('')}</select></div><div class="col grow" style="gap:6px"><label class="lbl" for="g-end">끝나는 달</label><select id="g-end" name="end" class="field">${upcomingMonths().concat(g && g.end && !upcomingMonths().includes(g.end) ? [g.end] : []).map((m) => `<option value="${m}" ${m === (g ? gEnd(g) : selM) ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></div></div><span class="xs muted">여러 달에 걸친 목표는 그 기간 동안 매달 마라톤에 같이 나와요. 횟수는 기간 전체를 합쳐서 세요.</span>` : ''}
     <button class="btn" type="submit">${g ? '저장' : '출발!'}</button>
     ${g ? `<button class="btn danger" type="button" data-act="delGoal" data-id="${g.id}">삭제</button>` : ''}
@@ -874,6 +903,10 @@ const actions = {
         ${gs.length ? `<div class="mo-goals">${gs.map((g) => { const c = CATS[g.cat]; const pc = Math.min(100, Math.round(g.count / g.target * 100)); return `<span class="mo-goal" style="background:${c.tint};color:${c.ink}"><b>${c.ko}</b> ${esc(g.title)} ${g.target}${esc(g.unit || '')}${gEnd(g) !== g.start ? ` (${monthName(g.start)}~${monthName(gEnd(g))})` : ''}${fut ? '' : ` · ${pc}%`}</span>`; }).join('')}</div>` : ''}</button>`; };
     sheet(`<h2>월별 목표 한눈에</h2><span class="small muted">달을 누르면 그 달 마라톤으로 가요</span>${months.map(row).join('')}${past.length ? `<span class="lbl" style="margin-top:6px">지난 달</span>${past.map(row).join('')}` : ''}`); },
   openMonthGoals: (el) => { const m = el.dataset.m; ui.raceTab = 'month'; ui.marathonMonth = m < pStart('month') ? pStart('month') : m; closeSheet(); render(); if (m < pStart('month')) flash('지난 달 기록은 캘린더 1년 보기에 있어요'); },
+  goalCell: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); const d = el.dataset.date; if (!g || d > today()) return; const has = (g.checks || []).includes(d); const won = setGoalChecks(g, has ? g.checks.filter((x) => x !== d) : [...(g.checks || []), d]); vibrate(); save(); ui.hop = g.id; render(); if (won) flash(`완주! ${g.title} +${goalPts(g)}P 메달 획득`); },
+  goalWeek: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); const w = el.dataset.w; if (!g || w > today()) return; const per = g.perWeek || 1; const inW = (g.checks || []).filter((d) => weekStart(d) === w);
+    let list; if (inW.length < per) { const t = today(); let d = weekStart(t) === w && !inW.includes(t) ? t : w; let k = 0; while (inW.includes(d) && k++ < 7) d = addDays(d, 1); list = [...(g.checks || []), d]; } else list = (g.checks || []).filter((d) => weekStart(d) !== w);
+    const won = setGoalChecks(g, list); vibrate(); save(); ui.hop = g.id; render(); if (won) flash(`완주! ${g.title} +${goalPts(g)}P 메달 획득`); },
   raceTab: (el) => { ui.raceTab = el.dataset.k; render(); },
   addGoal: (el) => goalSheet(null, el.dataset.k),
   goalMenu: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); if (g) goalSheet(g); },
@@ -968,10 +1001,12 @@ document.addEventListener('submit', (ev) => {
     else S.plans.push({ id: uid(), year: ui.calYear, title, cat: sheetCat, start, end, progress, memo });
     save(); closeSheet(); render(); if (progress >= 100 && was < 100) flash(`‘${title}’ 완주! ${PUPS[sheetCat].name}가 꼬리를 흔들어요`);
   } else if (kind === 'goal') {
-    const title = v('title'); const target = Math.max(1, Math.min(9999, parseInt(v('target'), 10) || 1)); const unit = v('unit').slice(0, 6); if (!title) return;
+    const mode = ['daily', 'weekly', 'count'].includes(v('mode')) ? v('mode') : 'count';
+    const perWeek = Math.max(1, Math.min(7, parseInt(v('perWeek'), 10) || 1));
+    const title = v('title'); let target = Math.max(1, Math.min(9999, parseInt(v('target'), 10) || 1)); const unit = mode === 'count' ? v('unit').slice(0, 6) : ''; if (!title) return;
     S.goals = S.goals || [];
-    if (f.dataset.id) { const g = S.goals.find((x) => x.id === f.dataset.id); if (g) { Object.assign(g, { title, target, unit, cat: sheetCat }); if (g.period === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) && g.count === 0) { g.start = v('month'); ui.marathonMonth = g.start; } if (g.period === 'month') { const e = v('end'); g.end = /^\d{4}-\d{2}-01$/.test(e) && e > g.start ? e : undefined; } if (goalAward(g)) flash(`완주! +${goalPts(g)}P`); } }
-    else { const p = f.dataset.period || 'week'; const start = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) ? v('month') : pStart(p); const endM = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('end')) && v('end') > start ? v('end') : undefined; S.goals.push({ id: uid(), period: p, start, end: endM, cat: sheetCat, title, target, unit, count: 0 }); ui.raceTab = p; if (p === 'month') ui.marathonMonth = start; }
+    if (f.dataset.id) { const g = S.goals.find((x) => x.id === f.dataset.id); if (g) { Object.assign(g, { title, target, unit, cat: sheetCat, mode, perWeek }); if (g.period === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) && g.count === 0) { g.start = v('month'); ui.marathonMonth = g.start; } if (g.period === 'month') { const e = v('end'); g.end = /^\d{4}-\d{2}-01$/.test(e) && e > g.start ? e : undefined; } if (mode !== 'count') { g.target = goalTargetOf(g); g.count = (g.checks || []).length; } if (goalAward(g)) flash(`완주! +${goalPts(g)}P`); } }
+    else { const p = f.dataset.period || 'week'; const start = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('month')) ? v('month') : pStart(p); const endM = p === 'month' && /^\d{4}-\d{2}-01$/.test(v('end')) && v('end') > start ? v('end') : undefined; const ng = { id: uid(), period: p, start, end: endM, cat: sheetCat, title, target, unit, count: 0, mode, perWeek, checks: [] }; if (mode !== 'count') ng.target = goalTargetOf(ng); S.goals.push(ng); ui.raceTab = p; if (p === 'month') ui.marathonMonth = start; }
     save(); closeSheet(); render();
   } else if (kind === 'calAdd') {
     const title = v('title'); if (!title) return;
@@ -1002,6 +1037,9 @@ document.addEventListener('submit', (ev) => {
   }
 });
 let diaryTimer;
+document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'g-mode') { const m = ev.target.value; ev.target.form.querySelectorAll('[data-show]').forEach((el) => { el.style.display = el.dataset.show === m ? '' : 'none'; }); }
+});
 document.addEventListener('input', (ev) => {
   if (ev.target.id === 'p-prog') { const o = document.getElementById('p-prog-v'); if (o) o.textContent = ev.target.value + '%'; }
   if (ev.target.id === 'diary-text') { diaryOf(ev.target.dataset.date || today()).text = ev.target.value; clearTimeout(diaryTimer); diaryTimer = setTimeout(save, 250); }
