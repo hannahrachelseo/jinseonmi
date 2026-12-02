@@ -262,8 +262,8 @@ function itemRow(o) {
   const checkStyle = o.done ? `background:${c.strong};border-color:${c.strong}` : '';
   let action = '';
   if (o.done) action = `<button class="mini" data-act="${o.kind === 'habit' ? 'toggleHabit' : 'toggleTask'}" data-id="${o.id}">체크 취소</button>`;
-  else if (o.kind === 'task' && o.overdue) action = `<button class="mini" data-act="toToday" data-id="${o.id}">오늘로</button>`;
-  else if (o.kind === 'task') action = `<button class="mini" data-act="postpone" data-id="${o.id}">내일로 →</button>`;
+  else if (o.kind === 'task' && o.overdue) action = `<button class="mini" data-act="toToday" data-id="${o.id}">오늘로</button><button class="mini" data-act="postponeMenu" data-id="${o.id}">미루기 ▾</button>`;
+  else if (o.kind === 'task') action = `<button class="mini" data-act="postponeMenu" data-id="${o.id}" aria-haspopup="dialog">미루기 ▾</button>`;
   return `<div class="item ${o.done ? 'done' : ''}">
     <button class="check" style="${checkStyle}" data-act="${o.kind === 'habit' ? 'toggleHabit' : 'toggleTask'}" data-id="${o.id}" aria-pressed="${o.done}" aria-label="${esc(o.label)} ${o.done ? '완료됨' : '완료 체크'}">${o.done ? I.check : ''}</button>
     <button class="label" data-act="${o.kind === 'habit' ? 'habitMenu' : 'taskMenu'}" data-id="${o.id}"><span class="t">${esc(o.label)}</span><span class="meta">${o.kind === 'habit' ? `<span class="tag" style="background:${c.tint};color:${c.ink}">습관</span>` : ''}${esc(o.meta)}</span></button>
@@ -319,7 +319,7 @@ function vToday() {
   ${rest ? `<div class="toast"><span>오늘은 쉬는 날이에요. 습관 연속 기록이 지켜져요</span><button class="mini" data-act="toggleRest">취소</button></div>` : ''}
   ${(() => { const has = S.habits.length + S.tasks.length + S.library.length > 0; const last = S.lastBackup; const days = last ? Math.round((parse(today()) - parse(last)) / 864e5) : null; return has && (days === null || days >= 7) ? `<div class="toast" style="background:var(--gold-bg);border:none"><span>${days === null ? '아직 백업을 안 했어요' : `백업한 지 ${days}일 됐어요`} · 앱을 새로 설치하기 전엔 꼭 백업!</span><button class="mini" style="background:#fff;color:var(--gold)" data-act="go" data-view="challenge">백업하기</button></div>` : ''; })()}
   ${!hasData() && !localStorage.getItem('hannahstodo.restoreHide') ? `<div class="card" style="background:var(--peach);box-shadow:none"><b style="font-size:15px;color:#6E2F14">앱을 새로 설치했나요?</b><span class="small" style="color:var(--primary-dark);line-height:1.6">예전 기록을 그대로 불러올 수 있어요. ${NATIVE ? '<b>내 파일 → 문서(Documents) → HannahsToDo</b> 폴더에서 가장 최근 파일을 골라주세요.' : '저장해둔 백업 파일을 골라주세요.'}</span><div class="row" style="gap:8px"><button class="btn grow" data-act="importData">기록 불러오기</button><button class="btn ghost" data-act="hideRestore">처음이에요</button></div></div>` : ''}
-  ${ui.undo ? `<div class="toast"><span>‘${esc(ui.undo.title)}’ → 내일로 옮겼어요</span><button class="mini" style="background:var(--peach);color:var(--primary)" data-act="undoPostpone">되돌리기</button></div>` : ''}
+  ${ui.undo ? `<div class="toast"><span>‘${esc(ui.undo.title)}’ → ${esc(ui.undo.label || '내일')}로 옮겼어요</span><button class="mini" style="background:var(--peach);color:var(--primary)" data-act="undoPostpone">되돌리기</button></div>` : ''}
 
   ${CAT_KEYS.map((k) => { const c = CATS[k]; return `
   <section class="banner" style="background:${c.tint}" aria-label="${c.ko} 영역">
@@ -849,7 +849,26 @@ const actions = {
   toggleHabit: (el) => { const t = today(); const was = live().full; setHabit(el.dataset.id, t, !isDone(el.dataset.id, t)); vibrate(); save(); afterCheck(was); },
   toggleTask: (el) => { const x = S.tasks.find((y) => y.id === el.dataset.id); if (!x) return; const was = live().full; x.done = !x.done; if (x.done && x.date < today()) x.date = today(); vibrate(); save(); afterCheck(was); },
   postpone: (el) => { const x = S.tasks.find((y) => y.id === el.dataset.id); if (!x) return; ui.undo = { id: x.id, date: x.date, title: x.title, moved: x.moved || 0 }; x.date = addDays(x.date < today() ? today() : x.date, 1); x.moved = (x.moved || 0) + 1; save(); render(); },
-  undoPostpone: () => { const u = ui.undo; const x = u && S.tasks.find((y) => y.id === u.id); if (x) { x.date = u.date; x.moved = u.moved; save(); } ui.undo = null; render(); },
+  postponeMenu: (el) => {
+    const x = S.tasks.find((y) => y.id === el.dataset.id); if (!x) return;
+    const t = today(); const base = x.date < t ? t : x.date;
+    const dow = parse(t).getDay(); const nextMon = addDays(t, ((8 - dow) % 7) || 7); const sat = addDays(t, (6 - dow + 7) % 7 || 7);
+    const opts = [['내일', addDays(base, 1)], ['모레', addDays(base, 2)], ['3일 뒤', addDays(base, 3)], ['이번 주말', sat], ['다음 주 월요일', nextMon], ['1주일 뒤', addDays(base, 7)], ['2주일 뒤', addDays(base, 14)], ['한 달 뒤', addDays(base, 30)]]
+      .filter(([, d], i, arr) => d > t && arr.findIndex(([, d2]) => d2 === d) === i);
+    const nice = (d) => `${md(d)}(${WK[parse(d).getDay()]})`;
+    sheet(`<h2>‘${esc(x.title)}’ 언제로 미룰까요?</h2>
+      <div class="pp-grid">${opts.map(([l, d]) => `<button class="pp-btn" data-act="postponeTo" data-id="${x.id}" data-date="${d}" data-label="${l}"><b>${l}</b><span>${nice(d)}</span></button>`).join('')}</div>
+      <label class="lbl" for="pp-date">날짜 직접 고르기</label>
+      <div class="row" style="gap:8px"><input id="pp-date" type="date" class="field grow" min="${addDays(t, 1)}" value="${addDays(base, 1)}"><button class="btn" data-act="postponeTo" data-id="${x.id}" data-pick="1">이 날로</button></div>`);
+  },
+  postponeTo: (el) => {
+    const x = S.tasks.find((y) => y.id === el.dataset.id); if (!x) return;
+    let d = el.dataset.date; if (el.dataset.pick) { const v = (document.getElementById('pp-date') || {}).value; d = v; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || d <= today()) { flash('내일 이후 날짜를 골라주세요'); return; }
+    ui.undo = { id: x.id, date: x.date, title: x.title, moved: x.moved || 0, expired: x.expired, label: el.dataset.label || `${md(d)}(${WK[parse(d).getDay()]})` };
+    x.date = d; x.moved = (x.moved || 0) + 1; delete x.expired; save(); closeSheet(); render();
+  },
+  undoPostpone: () => { const u = ui.undo; const x = u && S.tasks.find((y) => y.id === u.id); if (x) { x.date = u.date; x.moved = u.moved; if (u.expired) x.expired = true; save(); } ui.undo = null; render(); },
   toToday: (el) => { const x = S.tasks.find((y) => y.id === el.dataset.id); if (x) { x.date = today(); save(); render(); } },
   addTask: (el) => taskSheet(null, el.dataset.cat),
   taskMenu: (el) => { const x = S.tasks.find((y) => y.id === el.dataset.id); if (x) taskSheet(x); },
