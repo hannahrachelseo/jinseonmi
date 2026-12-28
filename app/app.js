@@ -99,7 +99,7 @@ function cleanupExpired() {
 function resettleFrom(d) {
   const t = today(); if (d >= t) return;
   const start = addDays(d, -3);
-  for (const [k, e] of Object.entries(S.ledger)) if (!k.startsWith('goal:') && e.d >= start) delete S.ledger[k];
+  for (const [k, e] of Object.entries(S.ledger)) if (!k.startsWith('goal:') && !k.startsWith('reset:') && e.d >= start) delete S.ledger[k]; // 포인트 초기화 기록은 남겨요
   for (const [hid, m] of Object.entries(S.missions)) if (m.date > start) delete S.missions[hid];
   const prev = addDays(start, -1);
   S.lastSettled = prev < S.createdAt ? null : prev;
@@ -708,7 +708,7 @@ function vStats() {
   else { const n = { '3개월': 3, '6개월': 6, '1년': 12 }[tab]; for (let i = n - 1; i >= 0; i--) { const f = monthStart(i); bars.push({ l: `${parse(f).getMonth() + 1}월`, v: habitRate(f, i ? monthEnd(i) : t) }); } }
   const catRate = (k) => isDay ? allRate(w.from, w.to, (c) => c === k) : habitRate(w.from, w.to, (h) => h.cat === k);
   const rows = S.habits.map((h) => ({ h, v: habitRate(w.from, w.to, (x) => x.id === h.id) }));
-  const ptsIn = Object.values(S.ledger).filter((e) => e.d >= w.from && e.d <= w.to);
+  const ptsIn = Object.entries(S.ledger).filter(([k, e]) => !k.startsWith('reset:') && e.d >= w.from && e.d <= w.to).map(([, e]) => e); // 초기화는 ‘잃은 포인트’가 아니에요
   const plus = ptsIn.filter((e) => e.pts > 0).reduce((a, b) => a + b.pts, 0) + (w.to >= t ? live().pts : 0);
   const minus = ptsIn.filter((e) => e.pts < 0).reduce((a, b) => a + b.pts, 0);
   const best = S.habits.reduce((a, h) => Math.max(a, bestStreak(h)), 0);
@@ -786,7 +786,7 @@ function vChallenge() {
   <button class="card" style="flex-direction:row;align-items:center;border:none;text-align:left;width:100%" data-act="go" data-view="friends">${mascotFor(mascotIndex(), 48)}<span class="col grow"><b style="font-size:14px">매일 바뀌는 친구들</b><span class="small muted">오늘은 ${MASCOTS[mascotIndex()].name} · 내일은 ${MASCOTS[mascotIndex(1)].name}</span></span>${I.right}</button>
   <section class="card" style="background:var(--soft);box-shadow:none;flex-direction:row;align-items:center"><span class="small" style="color:#5C4536">‘내일로’ 미룬 일은 벌점도, 포인트도 없어요. 못 한 일은 다음 날 아침 7시에 자동으로 정리되고, 미룬 일은 남아요</span></section>
   ${raceRecords()}
-  <section class="card"><h2>포인트 기록</h2><div class="ledger">${hist.length ? hist.map((e) => `<div><span>${md(e.d)} · ${esc(e.label)}${e.live ? ' <span class="xs muted">(진행 중)</span>' : ''}</span><b style="color:${e.pts > 0 ? '#3F6B26' : 'var(--bad)'}">${e.pts > 0 ? '+' : ''}${e.pts}P</b></div>`).join('') : '<span class="small muted">아직 기록이 없어요</span>'}</div></section>
+  <section class="card"><div class="row between"><h2>포인트 기록</h2><button class="btn ghost" style="padding:6px 12px;font-size:12px" data-act="resetPoints">포인트 초기화</button></div><div class="ledger">${hist.length ? hist.map((e) => `<div><span>${md(e.d)} · ${esc(e.label)}${e.live ? ' <span class="xs muted">(진행 중)</span>' : ''}</span><b style="color:${e.pts > 0 ? '#3F6B26' : 'var(--bad)'}">${e.pts > 0 ? '+' : ''}${e.pts}P</b></div>`).join('') : '<span class="small muted">아직 기록이 없어요</span>'}</div></section>
   <section class="card"><div class="row between"><div class="col"><b style="font-size:14px">앱 버전 ${appVersion || '확인 중'}${!BUILD.startsWith('__') && appVersion && BUILD !== appVersion ? ` <span class="xs" style="color:var(--bad)">(화면 ${BUILD})</span>` : ''}</b><span class="small muted">새 기능이 안 보이면 눌러보세요</span></div><button class="btn ghost" data-act="checkUpdate">업데이트 확인</button></div></section>
   <section class="card" id="backup"><h2>휴대폰 바꿀 때 · 백업</h2><span class="small muted" style="line-height:1.6">기록은 이 폰에만 저장돼요. <b>예전 폰</b>에서 ‘백업 파일 저장’으로 파일을 카톡·드라이브·파일 앱에 보관하고, <b>새 폰</b>에서 ‘백업 불러오기’로 그 파일을 고르면 그대로 옮겨져요. 사진·영상·프로필 사진도 함께 옮겨져요.</span>
     <div class="row" style="gap:8px"><button class="btn ghost grow" data-act="exportData">백업 파일 저장</button><button class="btn ghost grow" data-act="importData">백업 불러오기</button></div>${S.lastBackup ? `<span class="xs muted">마지막 백업: ${md(S.lastBackup)}</span>` : ''}</section>`;
@@ -934,6 +934,14 @@ const actions = {
   delGoal: (el) => { const g = S.goals.find((x) => x.id === el.dataset.id); if (!el.dataset.confirm) return confirmSheet(`‘${g ? g.title : ''}’ 목표를 삭제할까요?`, 'delGoal', el.dataset.id); S.goals = S.goals.filter((x) => x.id !== el.dataset.id); delete S.ledger['goal:' + el.dataset.id]; save(); closeSheet(); render(); },
   goalCarry: (el) => { const p = el.dataset.k; const st = pStart(p); for (const g of goalsOf(p, pPrev(p, st)).filter((x) => x.count < x.target && !x.carried && gEnd(x) === pPrev(p, st))) { g.carried = true; S.goals.push({ id: uid(), period: p, start: st, cat: g.cat, title: g.title, target: g.target, unit: g.unit, count: 0 }); } save(); render(); flash('다시 출발!'); },
   goalSkip: (el) => { S.goalSkip[el.dataset.k + pStart(el.dataset.k)] = true; save(); render(); },
+  /* 모은 포인트를 0으로. 습관·할 일·스탬프·메달 기록은 그대로 두고, 초기화한 만큼을 기록에 한 줄 남겨요 */
+  resetPoints: (el) => {
+    const now = totalPoints();
+    if (!now) return flash('이미 0P예요');
+    if (!el.dataset.confirm) return confirmSheet(`모은 포인트 ${now.toLocaleString('ko-KR')}P를 0으로 초기화할까요? 되돌릴 수 없어요`, 'resetPoints', '', '초기화');
+    S.ledger['reset:' + Date.now()] = { d: today(), pts: -now, label: '포인트 초기화' };
+    save(); closeSheet(); render(); flash('포인트를 0으로 초기화했어요');
+  },
   hideRestore: () => { localStorage.setItem('hannahstodo.restoreHide', '1'); render(); },
   closeSheet: (el, ev) => { if (ev.target === el) closeSheet(); },
 };
