@@ -330,7 +330,8 @@ function vToday() {
     ${byCat[k].list.length ? byCat[k].list.map(itemRow).join('') : `<div class="empty">+ 를 눌러 오늘의 ${c.ko} 할 일을 적어보세요</div>`}
   </section>`; }).join('')}
 
-  ${diaryCard(t)}`;
+  ${diaryCard(t)}
+  ${S.tasks.length + S.habits.length + S.goals.length + (S.plans || []).length ? `<button class="btn danger" style="min-height:44px;font-size:13px" data-act="clearAll">할 일 · 습관 · 목표 · 계획 한 번에 다 지우기</button>` : ''}`;
 }
 
 
@@ -910,6 +911,18 @@ const actions = {
   openMonth: (el) => { ui.calMonth = el.dataset.m; ui.calMode = 'month'; const t = today(); ui.calSel = t.startsWith(el.dataset.m) ? t : el.dataset.m + '-01'; render(); window.scrollTo(0, 0); },
   checkUpdate: () => checkUpdate(),
   addPlan: () => planSheet(null),
+  /* 할 일·습관·목표·한 해 계획을 한 번에 비워요. 일기·보관함·포인트는 그대로 두고, 안드로이드 앱은 지우기 직전 기록을 ‘문서’ 폴더에 따로 남겨요 */
+  clearAll: async (el) => {
+    const n = { t: S.tasks.length, h: S.habits.length, g: S.goals.length, p: (S.plans || []).length };
+    if (!(n.t + n.h + n.g + n.p)) return flash('지울 게 없어요');
+    if (!el.dataset.confirm) return confirmSheet(`할 일 ${n.t}개 · 습관 ${n.h}개 · 목표 ${n.g}개 · 한 해 계획 ${n.p}개를 모두 삭제할까요? 지난 날짜 기록도 함께 사라지고 되돌릴 수 없어요 (일기·보관함·포인트는 남아요)`, 'clearAll', '', '다 지우기');
+    if (el.dataset.busy) return; el.dataset.busy = '1';
+    let kept = false;
+    if (FS) { try { await writeDocs(`HannahsToDo-before-clear-${today()}-${Date.now().toString(36)}.json`, await backupText(25e6)); kept = true; } catch (e) { console.warn('지우기 전 백업 실패', e); } }
+    Object.assign(S, { tasks: [], habits: [], habitLog: {}, missions: {}, dropped: {}, goals: [], goalSkip: {}, plans: [] });
+    ui.undo = null;
+    save(); closeSheet(); render(); flash(kept ? '다 지웠어요 · 지우기 전 기록은 문서 폴더에 남겨뒀어요' : '다 지웠어요');
+  },
   /* 지금 보고 있는 해의 계획만 한 번에 지워요 (다른 해 계획·목표·할 일은 그대로) */
   clearPlans: (el) => {
     const y = ui.calYear; const n = (S.plans || []).filter((p) => p.year === y).length;
