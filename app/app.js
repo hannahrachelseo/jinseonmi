@@ -568,6 +568,7 @@ function vPlan() {
       ${list.length ? ribbons : `<div class="pl-empty">${pupSvg('seon', 60)}<span>아래 버튼으로 첫 계획을 세워봐요<br><span class="xs">여러 달에 걸친 계획도 돼요</span></span></div>`}
     </div>
     <button class="pl-add" data-act="addPlan">+ 계획 추가</button>
+    ${list.length ? `<button class="btn danger" style="min-height:40px;font-size:13px" data-act="clearPlans">${y}년 계획 전체 삭제</button>` : ''}
     <div class="pl-crew">${CAT_KEYS.map((k) => `<div>${pupSvg(k, 46)}<b style="color:${PUPS[k].ink}">${PUPS[k].name}</b><span>${PUPS[k].breed} · ${CATS[k].ko}</span></div>`).join('')}</div>
   </section>`;
 }
@@ -909,6 +910,14 @@ const actions = {
   openMonth: (el) => { ui.calMonth = el.dataset.m; ui.calMode = 'month'; const t = today(); ui.calSel = t.startsWith(el.dataset.m) ? t : el.dataset.m + '-01'; render(); window.scrollTo(0, 0); },
   checkUpdate: () => checkUpdate(),
   addPlan: () => planSheet(null),
+  /* 지금 보고 있는 해의 계획만 한 번에 지워요 (다른 해 계획·목표·할 일은 그대로) */
+  clearPlans: (el) => {
+    const y = ui.calYear; const n = (S.plans || []).filter((p) => p.year === y).length;
+    if (!n) return flash('지울 계획이 없어요');
+    if (!el.dataset.confirm) return confirmSheet(`${y}년 계획 ${n}개를 모두 삭제할까요? 되돌릴 수 없어요`, 'clearPlans', '', '전체 삭제');
+    S.plans = S.plans.filter((p) => p.year !== y);
+    save(); closeSheet(); render(); flash(`${y}년 계획을 모두 삭제했어요`);
+  },
   planMenu: (el) => { const p = (S.plans || []).find((x) => x.id === el.dataset.id); if (p) planSheet(p); },
   delPlan: (el) => { const p = (S.plans || []).find((x) => x.id === el.dataset.id); if (!el.dataset.confirm) return confirmSheet(`‘${p ? p.title : ''}’ 계획을 삭제할까요?`, 'delPlan', el.dataset.id); S.plans = S.plans.filter((x) => x.id !== el.dataset.id); save(); closeSheet(); render(); },
   calHabit: (el) => { const d = ui.calSel; if (d > today()) return; setHabit(el.dataset.id, d, !isDone(el.dataset.id, d)); vibrate(); resettleFrom(d); save(); render(); },
